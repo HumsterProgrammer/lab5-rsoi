@@ -254,7 +254,14 @@ jobs:
             -d "username=testuser" \
             -d "password=password" | jq -r '.access_token')
           echo "TOKEN=$TOKEN" >> $GITHUB_ENV
-
+      
+      - name: Setup hosts and port-forward
+        run: |
+          echo "127.0.0.1 gateway.local keycloak.local" | sudo tee -a /etc/hosts
+          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
+          kubectl port-forward -n default svc/keycloak 8080:80 &   # если Keycloak тоже через Ingress — этот не нужен
+          sleep 3
+          
       - name: Run API Tests
         uses: matt-ball/newman-action@master
         with:
@@ -262,9 +269,11 @@ jobs:
           environment: v2/postman/environment.json
           delayRequest: 100
           reporters: '[ "cli" ]'
-        env:
-          KEYCLOAK_TEST_PASSWORD: password
-          KEYCLOAK_CLIENT_SECRET: my-secret
+          envVar: |
+            [
+              {"key": "password",     "value": "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"},
+              {"key": "clientSecret", "value": "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"}
+            ]
 
       - uses: education/autograding@v1
         id: autograder
