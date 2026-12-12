@@ -1,0 +1,15 @@
+replicaCount: 1
+image:
+  repository: hotels/reservation
+  tag: latest
+  pullPolicy: IfNotPresent
+service:
+  port: 8070
+env:
+  DB_HOST: "postgres-postgresql"
+  DB_PORT: "5432"
+  DB_NAME: "reservations"
+  DB_USER: "postgres"
+  DB_PASSWORD: "postgres"
+ingress:
+  enabled: false

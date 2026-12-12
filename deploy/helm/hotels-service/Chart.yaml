@@ -1,0 +1,5 @@
+apiVersion: v2
+name: hotels-service
+description: Universal chart for Hotels Booking microservices
+version: 1.0.0
+appVersion: "1.0"

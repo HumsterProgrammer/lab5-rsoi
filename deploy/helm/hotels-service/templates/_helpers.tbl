@@ -1,0 +1,44 @@
+{{/*
+Имя чарта.
+*/}}
+{{- define "hotels-service.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Полное имя ресурса.
+ВАЖНО: используем просто имя релиза, чтобы Service назывался
+loyalty, payment, reservation, gateway — как в docker-compose и в
+переменных RESERVATION_URL / PAYMENT_URL / LOYALTY_URL.
+*/}}
+{{- define "hotels-service.fullname" -}}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+
+{{/*
+Метка chart.
+*/}}
+{{- define "hotels-service.chart" -}}
+{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Общие метки.
+*/}}
+{{- define "hotels-service.labels" -}}
+helm.sh/chart: {{ include "hotels-service.chart" . }}
+{{ include "hotels-service.selectorLabels" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{/*
+Селекторные метки.
+*/}}
+{{- define "hotels-service.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "hotels-service.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}

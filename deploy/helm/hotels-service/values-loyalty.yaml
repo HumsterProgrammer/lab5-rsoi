@@ -1,0 +1,15 @@
+replicaCount: 1
+image:
+  repository: hotels/loyalty
+  tag: latest
+  pullPolicy: IfNotPresent
+service:
+  port: 8050
+env:
+  DB_HOST: "postgres-postgresql"
+  DB_PORT: "5432"
+  DB_NAME: "loyalties"
+  DB_USER: "postgres"
+  DB_PASSWORD: "postgres"
+ingress:
+  enabled: false

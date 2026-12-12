@@ -1,0 +1,15 @@
+replicaCount: 1
+image:
+  repository: hotels/payment
+  tag: latest
+  pullPolicy: IfNotPresent
+service:
+  port: 8060
+env:
+  DB_HOST: "postgres-postgresql"
+  DB_PORT: "5432"
+  DB_NAME: "payments"
+  DB_USER: "postgres"
+  DB_PASSWORD: "postgres"
+ingress:
+  enabled: false
