@@ -1,5 +1,17 @@
 # deploy/helm/keycloak-values.yaml
-production: false # Для ЛР и CI используем dev-режим (in-memory H2 DB)
+production: false
+
+# Разрешаем чарту использовать образы не из bitnami (обязательно для bitnamilegacy)
+global:
+  security:
+    allowInsecureImages: true
+
+# Образ самого Keycloak — из bitnamilegacy
+image:
+  registry: docker.io
+  repository: bitnamilegacy/keycloak
+  tag: 26.3.3-debian-12-r0
+  pullPolicy: IfNotPresent
 
 auth:
   adminUser: admin
@@ -11,14 +23,46 @@ ingress:
   ingressClassName: nginx
   tls: false
 
-# Отключаем persistence, чтобы данные не сохранялись между перезапусками pod'а
 persistence:
   enabled: false
 
+# Если чарт поднимает встроенный PostgreSQL — его образ тоже из bitnamilegacy
+postgresql:
+  enabled: true
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/postgresql
+    tag: 17.6.0-debian-12-r0
+    pullPolicy: IfNotPresent
+
+# На случай, если чарт использует os-shell в init-контейнерах
+volumePermissions:
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r51
+
 resources:
   requests:
-    memory: "512Mi"
-    cpu: "250m"
-  limits:
-    memory: "1Gi"
+    memory: "768Mi"
     cpu: "500m"
+  limits:
+    memory: "1.5Gi"
+    cpu: "1000m"
+
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 30
+readinessProbe:
+  initialDelaySeconds: 40
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 30
+livenessProbe:
+  initialDelaySeconds: 60
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 10
