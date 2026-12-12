@@ -3,6 +3,7 @@ import uuid
 from datetime import date
 import psycopg2
 from flask import Flask, request, jsonify
+from auth import token_required                       # ← добавлено
 
 app = Flask(__name__)
 
@@ -33,12 +34,13 @@ def _hotel_public(row):
 
 # -------- HOTELS --------
 
-@app.route("/manage/health", methods=["GET"])
+@app.route("/manage/health", methods=["GET"])       # ← health остаётся публичным
 def health():
     return "Up", 200
 
 
 @app.route("/api/v1/hotels", methods=["GET"])
+@token_required                                     # ← добавлено
 def list_hotels():
     try:
         page = int(request.args.get("page", 1))
@@ -72,6 +74,7 @@ def list_hotels():
 
 
 @app.route("/api/v1/hotels/<hotel_uid>", methods=["GET"])
+@token_required                                     # ← добавлено
 def get_hotel(hotel_uid):
     conn = get_conn()
     with conn.cursor() as cur:
@@ -90,8 +93,6 @@ def get_hotel(hotel_uid):
 # -------- RESERVATIONS --------
 
 def _reservation_row(row):
-    """row: (reservation_uid, status, start_date, end_date, payment_uid,
-             hotel_uid, name, country, city, address, stars)"""
     return {
         "reservationUid": str(row[0]),
         "hotel": {
@@ -107,11 +108,17 @@ def _reservation_row(row):
     }
 
 
+def _current_username():
+    """Достаём имя пользователя из JWT-пейлоада (декоратор уже провалидировал токен)."""
+    return request.jwt_payload.get("preferred_username")
+
+
 @app.route("/api/v1/reservations", methods=["GET"])
+@token_required                                     # ← добавлено
 def list_reservations():
-    username = request.headers.get("X-User-Name")
+    username = _current_username()                  # ← убран X-User-Name
     if not username:
-        return jsonify({"message": "X-User-Name header is required"}), 400
+        return jsonify({"message": "Username not found in token"}), 401   # ← 401, не 400
     conn = get_conn()
     with conn.cursor() as cur:
         cur.execute("""
@@ -128,10 +135,11 @@ def list_reservations():
 
 
 @app.route("/api/v1/reservations/<reservation_uid>", methods=["GET"])
+@token_required                                     # ← добавлено
 def get_reservation(reservation_uid):
-    username = request.headers.get("X-User-Name")
+    username = _current_username()                  # ← убран X-User-Name
     if not username:
-        return jsonify({"message": "X-User-Name header is required"}), 400
+        return jsonify({"message": "Username not found in token"}), 401
     conn = get_conn()
     with conn.cursor() as cur:
         cur.execute("""
@@ -152,11 +160,11 @@ def get_reservation(reservation_uid):
 
 
 @app.route("/api/v1/reservations", methods=["POST"])
+@token_required                                     # ← добавлено
 def create_reservation():
-    """Принимает всё уже подготовленное Gateway: paymentUid, hotelUid, даты."""
-    username = request.headers.get("X-User-Name")
+    username = _current_username()                  # ← убран X-User-Name
     if not username:
-        return jsonify({"message": "X-User-Name header is required"}), 400
+        return jsonify({"message": "Username not found in token"}), 401
     data = request.get_json(silent=True) or {}
     hotel_uid = data.get("hotelUid")
     payment_uid = data.get("paymentUid")
@@ -198,11 +206,11 @@ def create_reservation():
 
 
 @app.route("/api/v1/reservations/<reservation_uid>", methods=["DELETE"])
+@token_required                                     # ← добавлено
 def delete_reservation(reservation_uid):
-    """Просто помечает CANCELED. Возвращает paymentUid для оркестрации."""
-    username = request.headers.get("X-User-Name")
+    username = _current_username()                  # ← убран X-User-Name
     if not username:
-        return jsonify({"message": "X-User-Name header is required"}), 400
+        return jsonify({"message": "Username not found in token"}), 401
     conn = get_conn()
     with conn, conn.cursor() as cur:
         cur.execute(

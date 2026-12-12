@@ -27,6 +27,7 @@ services:
       DB_PASSWORD: postgres
     ports: ["8050:8050"]
     depends_on:
+      keycloak: {condition: service_started}
       postgres: {condition: service_healthy}
 
   payment:
@@ -38,6 +39,7 @@ services:
       DB_PASSWORD: postgres
     ports: ["8060:8060"]
     depends_on:
+      keycloak: {condition: service_started}
       postgres: {condition: service_healthy}
 
   reservation:
@@ -49,6 +51,7 @@ services:
       DB_PASSWORD: postgres
     ports: ["8070:8070"]
     depends_on:
+      keycloak: {condition: service_started}
       postgres: {condition: service_healthy}
 
   gateway:
@@ -59,6 +62,7 @@ services:
       LOYALTY_URL: http://loyalty:8050
     ports: ["8080:8080"]
     depends_on:
+      - keycloak
       - reservation
       - payment
       - loyalty

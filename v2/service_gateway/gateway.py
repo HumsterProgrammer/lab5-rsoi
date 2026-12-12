@@ -68,12 +68,14 @@ def get_hotels():
 
 
 @app.route("/api/v1/loyalty", methods=["GET"])
+@token_required 
 def get_loyalty():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
     try:
-        r = _get(f"{LOYALTY_URL}/api/v1/loyalty", headers={"X-User-Name": username})
+        r = _get(f"{LOYALTY_URL}/api/v1/loyalty", headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Loyalty service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -82,13 +84,15 @@ def get_loyalty():
 
 
 @app.route("/api/v1/reservations", methods=["GET"])
+@token_required 
 def list_reservations():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations",
-                 headers={"X-User-Name": username})
+                 headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -97,13 +101,15 @@ def list_reservations():
 
 
 @app.route("/api/v1/reservations/<uuid:reservation_uid>", methods=["GET"])
+@token_required 
 def get_reservation(reservation_uid):
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
-                 headers={"X-User-Name": username})
+                 headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -112,15 +118,17 @@ def get_reservation(reservation_uid):
 
 
 @app.route("/api/v1/me", methods=["GET"])
+@token_required 
 def get_me():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
     try:
         r_res = _get(f"{RESERVATION_URL}/api/v1/reservations",
-                     headers={"X-User-Name": username})
+                     headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
         r_loy = _get(f"{LOYALTY_URL}/api/v1/loyalty",
-                     headers={"X-User-Name": username})
+                     headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Upstream service unavailable: {e}", 502)
     if r_loy.status_code != 200:
@@ -140,6 +148,7 @@ def get_me():
 
 
 @app.route("/api/v1/reservations", methods=["POST"])
+@token_required 
 def create_reservation():
     """
     Оркестрация:
@@ -151,7 +160,8 @@ def create_reservation():
       6. Loyalty:     increment reservationCount.
       7. Собрать ответ.
     """
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
     data = request.get_json(silent=True) or {}
@@ -180,7 +190,7 @@ def create_reservation():
     # 2. Loyalty
     try:
         r = _get(f"{LOYALTY_URL}/api/v1/loyalty",
-                 headers={"X-User-Name": username})
+                 headers={"Authorization": request.headers.get("Authorization")})#{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Loyalty service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -207,7 +217,7 @@ def create_reservation():
     try:
         r = _post(
             f"{RESERVATION_URL}/api/v1/reservations",
-            headers={"X-User-Name": username},
+            headers={"Authorization": request.headers.get("Authorization")},#{"X-User-Name": username},
             json_body={
                 "hotelUid": hotel_uid,
                 "paymentUid": payment_uid,
@@ -224,7 +234,8 @@ def create_reservation():
     # 6. Increment loyalty (best-effort: бронь уже создана)
     try:
         _post(f"{LOYALTY_URL}/api/v1/loyalty/increment",
-              headers={"X-User-Name": username})
+              #headers={"X-User-Name": username})
+              headers={"Authorization": request.headers.get("Authorization")})
     except requests.RequestException:
         pass
 
@@ -241,6 +252,7 @@ def create_reservation():
 
 
 @app.route("/api/v1/reservations/<uuid:reservation_uid>", methods=["DELETE"])
+@token_required 
 def delete_reservation(reservation_uid):
     """
     Оркестрация:
@@ -248,7 +260,8 @@ def delete_reservation(reservation_uid):
       2. Payment:     cancel.
       3. Loyalty:     decrement.
     """
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return _err("X-User-Name header is required", 400)
 
@@ -256,7 +269,8 @@ def delete_reservation(reservation_uid):
     try:
         r = requests.delete(
             f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
-            headers={"X-User-Name": username}, timeout=30,
+            #headers={"X-User-Name": username}, timeout=30,
+            headers={"Authorization": request.headers.get("Authorization")}, timeout=30,
         )
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
@@ -273,7 +287,8 @@ def delete_reservation(reservation_uid):
     # 3. Decrement loyalty
     try:
         _post(f"{LOYALTY_URL}/api/v1/loyalty/decrement",
-              headers={"X-User-Name": username})
+              #headers={"X-User-Name": username})
+              headers={"Authorization": request.headers.get("Authorization")})
     except requests.RequestException:
         pass
 

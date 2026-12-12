@@ -11,5 +11,7 @@ env:
   DB_NAME: "reservations"
   DB_USER: "postgres"
   DB_PASSWORD: "postgres"
+  KEYCLOAK_URL: "http://keycloak.local"
+  KEYCLOAK_REALM: "rsoi"
 ingress:
   enabled: false

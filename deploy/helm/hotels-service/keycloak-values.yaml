@@ -1,0 +1,24 @@
+# deploy/helm/keycloak-values.yaml
+production: false # Для ЛР и CI используем dev-режим (in-memory H2 DB)
+
+auth:
+  adminUser: admin
+  adminPassword: admin
+
+ingress:
+  enabled: true
+  hostname: keycloak.local
+  ingressClassName: nginx
+  tls: false
+
+# Отключаем persistence, чтобы данные не сохранялись между перезапусками pod'а
+persistence:
+  enabled: false
+
+resources:
+  requests:
+    memory: "512Mi"
+    cpu: "250m"
+  limits:
+    memory: "1Gi"
+    cpu: "500m"

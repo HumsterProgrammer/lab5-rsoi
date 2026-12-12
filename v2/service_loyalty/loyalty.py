@@ -31,8 +31,10 @@ def health():
 
 
 @app.route("/api/v1/loyalty", methods=["GET"])
+@token_required 
 def get_loyalty():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return jsonify({"message": "X-User-Name header is required"}), 400
     conn = get_conn()
@@ -70,8 +72,10 @@ def _change_count(username, delta):
 
 
 @app.route("/api/v1/loyalty/increment", methods=["POST"])
+@token_required 
 def increment():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return jsonify({"message": "X-User-Name header is required"}), 400
     result = _change_count(username, +1)
@@ -81,8 +85,10 @@ def increment():
 
 
 @app.route("/api/v1/loyalty/decrement", methods=["POST"])
+@token_required 
 def decrement():
-    username = request.headers.get("X-User-Name")
+    #username = request.headers.get("X-User-Name")
+    username = request.jwt_payload.get("preferred_username")
     if not username:
         return jsonify({"message": "X-User-Name header is required"}), 400
     result = _change_count(username, -1)
