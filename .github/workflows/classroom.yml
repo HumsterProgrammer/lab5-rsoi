@@ -184,7 +184,16 @@ jobs:
           kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
           sleep 3
           curl -s -o /dev/null -w "%{http_code}\n" -H "Host: gateway.local" http://localhost:8080/api/v1/hotels
-      
+
+      - name: Preload Keycloak images into minikube
+        run: |
+          eval $(minikube docker-env)
+          # Образы, которые использует Bitnami Keycloak chart
+          docker pull bitnami/keycloak:latest
+          docker pull bitnami/postgresql:latest
+          docker pull bitnami/os-shell:latest
+          # (если используется отдельный postgresql для Keycloak, добавьте его)
+
       - name: Deploy Keycloak
         run: |
           helm repo add bitnami https://charts.bitnami.com/bitnami
