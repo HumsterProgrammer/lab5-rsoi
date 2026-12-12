@@ -206,26 +206,42 @@ jobs:
 
       - name: Configure Keycloak (realm, client, user)
         run: |
-          # Используем kcadm.sh (Keycloak Admin CLI) внутри пода
-          KC_POD=$(kubectl get pod -l app.kubernetes.io/name=keycloak -o jsonpath="{.items[0].metadata.name}")
-          
-          # Логин
-          kubectl exec $KC_POD -- /opt/bitnami/keycloak/bin/kcadm.sh config credentials \
-            --server http://localhost:8080 --realm master --user admin --password admin
+          set -euo pipefail
 
-          # Создание realm
-          kubectl exec $KC_POD -- /opt/bitnami/keycloak/bin/kcadm.sh create realms -s realm=rsoi -s enabled=true
+          KC_POD=$(kubectl get pod -l app.kubernetes.io/name=keycloak \
+            -o jsonpath="{.items[0].metadata.name}")
+          KCADM="/opt/bitnami/keycloak/bin/kcadm.sh"
+          CONFIG="/tmp/kcadm.config"
 
-          # Создание клиента (Resource Owner Password flow)
-          kubectl exec $KC_POD -- /opt/bitnami/keycloak/bin/kcadm.sh create clients -r rsoi \
-            -s clientId=gateway-client -s enabled=true -s publicClient=false \
-            -s directAccessGrantsEnabled=true -s secret=my-secret
+          # 1. Логин (создаёт конфиг-файл в /tmp)
+          kubectl exec "$KC_POD" -- "$KCADM" config credentials \
+            --config "$CONFIG" \
+            --server http://localhost:8080 \
+            --realm master --user admin --password admin
 
-          # Создание пользователя
-          kubectl exec $KC_POD -- /opt/bitnami/keycloak/bin/kcadm.sh create users -r rsoi \
-            -s username=testuser -s enabled=true
-          kubectl exec $KC_POD -- /opt/bitnami/keycloak/bin/kcadm.sh set-password -r rsoi \
-            --username testuser --new-password password
+          # 2. Realm
+          kubectl exec "$KC_POD" -- "$KCADM" create realms \
+            --config "$CONFIG" \
+            -s realm=rsoi -s enabled=true
+
+          # 3. Client (Resource Owner Password flow)
+          kubectl exec "$KC_POD" -- "$KCADM" create clients \
+            --config "$CONFIG" \
+            -r rsoi \
+            -s clientId=gateway-client \
+            -s enabled=true \
+            -s publicClient=false \
+            -s directAccessGrantsEnabled=true \
+            -s secret=my-secret
+
+          # 4. Пользователь
+          kubectl exec "$KC_POD" -- "$KCADM" create users \
+            --config "$CONFIG" \
+            -r rsoi -s username=testuser -s enabled=true
+
+          kubectl exec "$KC_POD" -- "$KCADM" set-password \
+            --config "$CONFIG" \
+            -r rsoi --username testuser --new-password password
 
       - name: Get test JWT token
         run: |
