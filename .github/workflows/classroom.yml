@@ -255,17 +255,6 @@ jobs:
             -d "password=password" | jq -r '.access_token')
           echo "TOKEN=$TOKEN" >> $GITHUB_ENV
 
-      - name: Patch Postman collection to use Bearer token
-        run: |
-          # Заменяем заголовок X-User-Name на Authorization: Bearer {{token}}
-          jq --arg token "$TOKEN" '
-            (.item[].item[]?.request.header) |= map(
-              if .key == "X-User-Name" then
-                {"key": "Authorization", "value": "Bearer \($token)"}
-              else . end
-            )
-          ' v2/postman/collection.json > /tmp/col.json && mv /tmp/col.json v2/postman/collection.json
-
       - name: Run API Tests
         uses: matt-ball/newman-action@master
         with:
