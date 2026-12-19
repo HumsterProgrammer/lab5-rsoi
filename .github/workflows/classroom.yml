@@ -261,7 +261,10 @@ jobs:
           kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
           kubectl port-forward -n default svc/keycloak 8080:80 &   # если Keycloak тоже через Ingress — этот не нужен
           sleep 3
-          
+      - name: Start minikube tunnel
+        run: |
+          minikube tunnel &> /dev/null &
+          sleep 30
       - name: Run API Tests
         uses: matt-ball/newman-action@master
         with:
