@@ -265,6 +265,33 @@ jobs:
         run: |
           minikube tunnel &> /dev/null &
           sleep 30
+      - name: Diagnose network
+        run: |
+          echo "=== Tunnel? ==="
+          ps aux | grep -i "minikube tunnel" | grep -v grep || echo "tunnel not running"
+
+          echo "=== Ingress svc type ==="
+          kubectl get svc -n ingress-nginx
+
+          echo "=== Endpoints ==="
+          kubectl get endpoints gateway keycloak
+
+          echo "=== Pods ==="
+          kubectl get pods -o wide
+
+          echo "=== Gateway pod status ==="
+          kubectl describe pod -l app.kubernetes.io/instance=gateway | tail -30
+          kubectl logs -l app.kubernetes.io/instance=gateway --tail=50
+
+          echo "=== Keycloak pod status ==="
+          kubectl describe pod -l app.kubernetes.io/name=keycloak | tail -20
+
+          echo "=== Listening on host ==="
+          sudo ss -tlnp | grep -E ':80|:8080|:8081' || true
+
+          echo "=== Hosts file ==="
+          cat /etc/hosts
+      
       - name: Run API Tests
         uses: matt-ball/newman-action@master
         with:
