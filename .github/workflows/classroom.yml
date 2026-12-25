@@ -265,6 +265,8 @@ jobs:
 
       - name: Wait for service deployments
         run: |
+          kubectl get pods -l app=loyalty -o wide
+          kubectl describe pod -l app=loyalty
           set -e
           for d in loyalty payment reservation gateway; do
             kubectl rollout status "deployment/$d" --timeout=180s
