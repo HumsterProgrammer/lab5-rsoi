@@ -145,7 +145,7 @@ jobs:
       # ---------- Keycloak ----------
       - name: Deploy Keycloak
         run: |
-          kubectl apply -f deploy/keycloak/keycloak.yaml
+          kubectl apply -f deploy/values-keycloak.yaml
           kubectl rollout status deployment/keycloak --timeout=300s
 
       - name: Configure Keycloak realm, client and user
