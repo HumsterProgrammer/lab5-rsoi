@@ -170,7 +170,7 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')
           echo "Keycloak pod: $KC_POD"
 
-          KCADM=/opt/keycloak/bin/kcadm.sh
+          KCADM=/opt/bitnami/keycloak/bin/kcadm.sh
           CONFIG=/tmp/kcadm.config
 
           # Admin REST может быть ещё не готов сразу после readiness-пробы
