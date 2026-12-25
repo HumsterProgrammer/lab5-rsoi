@@ -165,7 +165,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Имя пода — динамически, чтобы не зависеть от StatefulSet vs Deployment
           KC_POD=$(kubectl get pod -l app.kubernetes.io/name=keycloak \
             -o jsonpath='{.items[0].metadata.name}')
           echo "Keycloak pod: $KC_POD"
@@ -173,9 +172,13 @@ jobs:
           KCADM=/opt/bitnami/keycloak/bin/kcadm.sh
           CONFIG=/tmp/kcadm.config
 
-          # Admin REST может быть ещё не готов сразу после readiness-пробы
+          kubectl exec "$KC_POD" -c keycloak -- test -x "$KCADM" \
+            || { echo "kcadm.sh not found at $KCADM"; \
+                 kubectl exec "$KC_POD" -c keycloak -- find /opt -name kcadm.sh; exit 1; }
+
+          # Admin REST может быть ещё не готов
           for i in $(seq 1 40); do
-            if kubectl exec "$KC_POD" -- "$KCADM" config credentials \
+            if kubectl exec "$KC_POD" -c keycloak -- "$KCADM" config credentials \
                  --server http://localhost:8080 --realm master \
                  --user admin --password admin --config "$CONFIG" >/dev/null 2>&1; then
               echo "kcadm authenticated"
@@ -185,20 +188,20 @@ jobs:
           done
 
           # Realm
-          if ! kubectl exec "$KC_POD" -- "$KCADM" get realms/"$KC_REALM" \
+          if ! kubectl exec "$KC_POD" -c keycloak -- "$KCADM" get realms/"$KC_REALM" \
                --config "$CONFIG" >/dev/null 2>&1; then
-            kubectl exec "$KC_POD" -- "$KCADM" create realms \
+            kubectl exec "$KC_POD" -c keycloak -- "$KCADM" create realms \
               -s realm="$KC_REALM" -s enabled=true -s sslRequired=NONE \
               --config "$CONFIG"
           fi
 
           # Client (confidential, ROPC enabled)
-          CID=$(kubectl exec "$KC_POD" -- "$KCADM" get clients -r "$KC_REALM" \
+          CID=$(kubectl exec "$KC_POD" -c keycloak -- "$KCADM" get clients -r "$KC_REALM" \
             -q clientId="$KC_CLIENT_ID" --fields id --format csv --noquotes \
             --config "$CONFIG" | tr -d '\r')
 
           if [ -z "$CID" ]; then
-            kubectl exec "$KC_POD" -- "$KCADM" create clients -r "$KC_REALM" \
+            kubectl exec "$KC_POD" -c keycloak -- "$KCADM" create clients -r "$KC_REALM" \
               -s clientId="$KC_CLIENT_ID" \
               -s enabled=true \
               -s publicClient=false \
@@ -207,12 +210,12 @@ jobs:
               -s serviceAccountsEnabled=false \
               -s clientAuthenticatorType=client-secret \
               --config "$CONFIG"
-            CID=$(kubectl exec "$KC_POD" -- "$KCADM" get clients -r "$KC_REALM" \
+            CID=$(kubectl exec "$KC_POD" -c keycloak -- "$KCADM" get clients -r "$KC_REALM" \
               -q clientId="$KC_CLIENT_ID" --fields id --format csv --noquotes \
               --config "$CONFIG" | tr -d '\r')
           fi
 
-          kubectl exec "$KC_POD" -- "$KCADM" update clients/"$CID" -r "$KC_REALM" \
+          kubectl exec "$KC_POD" -c keycloak -- "$KCADM" update clients/"$CID" -r "$KC_REALM" \
             -s enabled=true \
             -s publicClient=false \
             -s standardFlowEnabled=false \
@@ -220,13 +223,13 @@ jobs:
             -s secret="$KC_CLIENT_SECRET" \
             --config "$CONFIG"
 
-          # User + профиль (email/firstName/lastName обязательны для scope profile email)
-          UID=$(kubectl exec "$KC_POD" -- "$KCADM" get users -r "$KC_REALM" \
+          # User + профиль
+          USER_ID=$(kubectl exec "$KC_POD" -c keycloak -- "$KCADM" get users -r "$KC_REALM" \
             -q username="$KC_USERNAME" --fields id --format csv --noquotes \
             --config "$CONFIG" | tr -d '\r')
 
-          if [ -z "$UID" ]; then
-            kubectl exec "$KC_POD" -- "$KCADM" create users -r "$KC_REALM" \
+          if [ -z "$USER_ID" ]; then
+            kubectl exec "$KC_POD" -c keycloak -- "$KCADM" create users -r "$KC_REALM" \
               -s username="$KC_USERNAME" \
               -s enabled=true \
               -s email="$KC_USERNAME@example.com" \
@@ -234,17 +237,16 @@ jobs:
               -s lastName=User \
               -s emailVerified=true \
               --config "$CONFIG"
-            UID=$(kubectl exec "$KC_POD" -- "$KCADM" get users -r "$KC_REALM" \
+            USER_ID=$(kubectl exec "$KC_POD" -c keycloak -- "$KCADM" get users -r "$KC_REALM" \
               -q username="$KC_USERNAME" --fields id --format csv --noquotes \
               --config "$CONFIG" | tr -d '\r')
           fi
 
-          kubectl exec "$KC_POD" -- "$KCADM" update users/"$UID" -r "$KC_REALM" \
+          kubectl exec "$KC_POD" -c keycloak -- "$KCADM" update users/"$USER_ID" -r "$KC_REALM" \
             -s enabled=true -s emailVerified=true \
             --config "$CONFIG"
 
-          # Не-временный пароль: temporary=false обязательно
-          kubectl exec "$KC_POD" -- "$KCADM" update users/"$UID"/reset-password \
+          kubectl exec "$KC_POD" -c keycloak -- "$KCADM" update users/"$USER_ID"/reset-password \
             -r "$KC_REALM" \
             -s type=password \
             -s value="$KC_PASSWORD" \
