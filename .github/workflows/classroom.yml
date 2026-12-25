@@ -145,8 +145,17 @@ jobs:
       # ---------- Keycloak ----------
       - name: Deploy Keycloak
         run: |
-          kubectl apply -f deploy/helm/hotels-service/values-keycloak.yaml
-          kubectl rollout status deployment/keycloak --timeout=300s
+          set -euo pipefail
+          helm upgrade --install keycloak \
+            oci://registry-1.docker.io/bitnamicharts/keycloak \
+            -f deploy/helm/hotels-service/values-keycloak.yaml \
+            --timeout 10m
+
+      - name: Wait for Keycloak
+        run: |
+          set -euo pipefail
+          # Bitnami-чарт создаёт StatefulSet keycloak
+          kubectl rollout status statefulset/keycloak --timeout=600s
 
       - name: Configure Keycloak realm, client and user
         env:
@@ -155,15 +164,21 @@ jobs:
           KC_PASSWORD: ${{ secrets.KEYCLOAK_TEST_PASSWORD }}
         run: |
           set -euo pipefail
-          KC_POD=$(kubectl get pod -l app=keycloak -o jsonpath='{.items[0].metadata.name}')
+
+          # Имя пода — динамически, чтобы не зависеть от StatefulSet vs Deployment
+          KC_POD=$(kubectl get pod -l app.kubernetes.io/name=keycloak \
+            -o jsonpath='{.items[0].metadata.name}')
+          echo "Keycloak pod: $KC_POD"
+
           KCADM=/opt/keycloak/bin/kcadm.sh
           CONFIG=/tmp/kcadm.config
 
-          # Admin REST может быть готов чуть позже readiness-пробы
-          for i in $(seq 1 30); do
+          # Admin REST может быть ещё не готов сразу после readiness-пробы
+          for i in $(seq 1 40); do
             if kubectl exec "$KC_POD" -- "$KCADM" config credentials \
                  --server http://localhost:8080 --realm master \
                  --user admin --password admin --config "$CONFIG" >/dev/null 2>&1; then
+              echo "kcadm authenticated"
               break
             fi
             sleep 2
@@ -177,7 +192,7 @@ jobs:
               --config "$CONFIG"
           fi
 
-          # Client
+          # Client (confidential, ROPC enabled)
           CID=$(kubectl exec "$KC_POD" -- "$KCADM" get clients -r "$KC_REALM" \
             -q clientId="$KC_CLIENT_ID" --fields id --format csv --noquotes \
             --config "$CONFIG" | tr -d '\r')
@@ -205,7 +220,7 @@ jobs:
             -s secret="$KC_CLIENT_SECRET" \
             --config "$CONFIG"
 
-          # User
+          # User + профиль (email/firstName/lastName обязательны для scope profile email)
           UID=$(kubectl exec "$KC_POD" -- "$KCADM" get users -r "$KC_REALM" \
             -q username="$KC_USERNAME" --fields id --format csv --noquotes \
             --config "$CONFIG" | tr -d '\r')
@@ -228,7 +243,7 @@ jobs:
             -s enabled=true -s emailVerified=true \
             --config "$CONFIG"
 
-          # Не-временный пароль: temporary=false
+          # Не-временный пароль: temporary=false обязательно
           kubectl exec "$KC_POD" -- "$KCADM" update users/"$UID"/reset-password \
             -r "$KC_REALM" \
             -s type=password \
