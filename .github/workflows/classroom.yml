@@ -145,46 +145,10 @@ jobs:
               env PGPASSWORD="$PGPASSWORD" psql -U postgres -d "$db" -c "\dt"
           done
 
-      - name: Deploy services with Helm
-        run: |
-          helm upgrade --install loyalty     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-loyalty.yaml
-          helm upgrade --install payment     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-payment.yaml
-          helm upgrade --install reservation ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-reservation.yaml
-          helm upgrade --install gateway     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-gateway.yaml
 
-      - name: Wait for all deployments
-        run: |
-          for d in loyalty payment reservation gateway; do
-            kubectl rollout status deployment/$d --timeout=120s
-          done
 
-      - name: Verify cluster state
-        run: |
-          kubectl get pods
-          kubectl get svc
-          kubectl get ingress
 
-      - name: Smoke test via Ingress
-        run: |
-          IP=$(minikube ip)
-          echo "Testing http://$IP/api/v1/hotels with Host: gateway.local"
-          curl -sS -f -H "Host: gateway.local" "http://$IP/api/v1/hotels" | head -c 500 || \
-            echo "Smoke test returned non-2xx (non-fatal — check reservation logs)"
-
-      - name: Wait before services are ready
-        run: kubectl wait -n default -l app.kubernetes.io/instance=gateway pod --for=condition=Ready --timeout=3m
-      
-      # TODO setup parameters in classroom/autograding.json
-      - name: Install newman
-        run: npm install -g newman
-      
-      - name: Setup hosts and port-forward for tests
-        run: |
-          echo "127.0.0.1 gateway.local" | sudo tee -a /etc/hosts
-          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
-          sleep 3
-          curl -s -o /dev/null -w "%{http_code}\n" -H "Host: gateway.local" http://localhost:8080/api/v1/hotels
-
+          
       - name: Preload Keycloak images into minikube
         run: |
           eval $(minikube docker-env)
@@ -237,11 +201,11 @@ jobs:
           # 4. Пользователь
           kubectl exec "$KC_POD" -- "$KCADM" create users \
             --config "$CONFIG" \
-            -r rsoi -s username=testuser -s enabled=true
+            -r rsoi -s username="${{ secrets.KEYCLOAK_TEST_USERNAME }}" -s enabled=true
 
           kubectl exec "$KC_POD" -- "$KCADM" set-password \
             --config "$CONFIG" \
-            -r rsoi --username testuser --new-password password
+            -r rsoi --username "${{ secrets.KEYCLOAK_TEST_USERNAME }}" --new-password "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
 
       - name: Get test JWT token
         run: |
@@ -254,6 +218,59 @@ jobs:
             -d "username=testuser" \
             -d "password=password" | jq -r '.access_token')
           echo "TOKEN=$TOKEN" >> $GITHUB_ENV
+
+
+
+
+
+
+
+
+          
+      - name: Deploy services with Helm
+        run: |
+          helm upgrade --install loyalty     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-loyalty.yaml
+          helm upgrade --install payment     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-payment.yaml
+          helm upgrade --install reservation ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-reservation.yaml
+          helm upgrade --install gateway     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-gateway.yaml
+
+      - name: Wait for all deployments
+        run: |
+          for d in loyalty payment reservation gateway; do
+            kubectl rollout status deployment/$d --timeout=120s
+          done
+
+      - name: Verify cluster state
+        run: |
+          kubectl get pods
+          kubectl get svc
+          kubectl get ingress
+
+      - name: Smoke test via Ingress
+        run: |
+          IP=$(minikube ip)
+          echo "Testing http://$IP/api/v1/hotels with Host: gateway.local"
+          curl -sS -f -H "Host: gateway.local" "http://$IP/api/v1/hotels" | head -c 500 || \
+            echo "Smoke test returned non-2xx (non-fatal — check reservation logs)"
+
+      - name: Wait before services are ready
+        run: kubectl wait -n default -l app.kubernetes.io/instance=gateway pod --for=condition=Ready --timeout=3m
+      
+      # TODO setup parameters in classroom/autograding.json
+      - name: Install newman
+        run: npm install -g newman
+      
+      - name: Setup hosts and port-forward for tests
+        run: |
+          echo "127.0.0.1 gateway.local" | sudo tee -a /etc/hosts
+          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
+          sleep 3
+          curl -s -o /dev/null -w "%{http_code}\n" -H "Host: gateway.local" http://localhost:8080/api/v1/hotels
+
+
+
+          
+
       
       - name: Setup hosts and port-forward
         run: |
@@ -301,6 +318,7 @@ jobs:
           reporters: '[ "cli" ]'
           envVar: |
             [
+              {"key": "username",     "value": "${{ secrets.KEYCLOAK_TEST_USERNAME }}"},
               {"key": "password",     "value": "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"},
               {"key": "clientSecret", "value": "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"}
             ]
