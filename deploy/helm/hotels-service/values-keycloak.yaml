@@ -1,12 +1,10 @@
 # deploy/helm/keycloak-values.yaml
 production: false
 
-# Разрешаем чарту использовать образы не из bitnami (обязательно для bitnamilegacy)
 global:
   security:
     allowInsecureImages: true
 
-# Образ самого Keycloak — из bitnamilegacy
 image:
   registry: docker.io
   repository: bitnamilegacy/keycloak
@@ -17,6 +15,15 @@ auth:
   adminUser: admin
   adminPassword: admin
 
+# Ключевое для корректного issuer за Ingress
+hostname: keycloak.local
+
+extraEnvVars:
+  - name: KC_HOSTNAME_STRICT
+    value: "false"
+  - name: KC_PROXY_HEADERS
+    value: xforwarded
+
 ingress:
   enabled: true
   hostname: keycloak.local
@@ -26,7 +33,6 @@ ingress:
 persistence:
   enabled: false
 
-# Если чарт поднимает встроенный PostgreSQL — его образ тоже из bitnamilegacy
 postgresql:
   enabled: true
   image:
@@ -35,7 +41,6 @@ postgresql:
     tag: 17.6.0-debian-12-r0
     pullPolicy: IfNotPresent
 
-# На случай, если чарт использует os-shell в init-контейнерах
 volumePermissions:
   image:
     registry: docker.io
