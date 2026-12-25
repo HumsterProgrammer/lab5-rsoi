@@ -158,7 +158,7 @@ jobs:
 
       - name: Deploy Keycloak
         run: |
-          helm upgrade --install keycloak bitnami/keycloak \
+          helm upgrade --install keycloak bitnamilegacy/keycloak \
             -f deploy/helm/hotels-service/keycloak-values.yaml \
             --wait --timeout 20m
 
