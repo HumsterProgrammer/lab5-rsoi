@@ -275,6 +275,8 @@ jobs:
             fi
           done
 
+          kubectl describe pod -l app.kubernetes.io/instance=loyalty
+
           if [ "$failed" -ne 0 ]; then
             echo "===== All pods ====="
             kubectl get pods -o wide
