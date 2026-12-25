@@ -2,315 +2,327 @@ name: GitHub Classroom Workflow
 on:
   push:
     branches: [ master ]
+
+env:
+  KC_REALM: rsoi
+  KC_CLIENT_ID: gateway-client
+
 jobs:
-  build:
-    name: Autograding
+  build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: docker/setup-buildx-action@v2
 
-      - name: Start minikube
+      - name: Validate required secrets
+        run: |
+          test -n "${{ secrets.KEYCLOAK_TEST_USERNAME }}"
+          test -n "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
+          test -n "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"
+          echo "Secrets are present"
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+
+      # ---------- Unit tests ----------
+      - name: Run unit tests
+        run: |
+          set -e
+          for svc in service_loyalty service_payment service_reservation service_gateway; do
+            dir="v2/$svc"
+            echo "== $dir =="
+            if [ -f "$dir/pom.xml" ] && command -v mvn >/dev/null 2>&1; then
+              (cd "$dir" && mvn -B test)
+            elif [ -f "$dir/gradlew" ]; then
+              (cd "$dir" && sh ./gradlew test)
+            elif [ -f "$dir/go.mod" ]; then
+              (cd "$dir" && go test ./...)
+            elif [ -f "$dir/package.json" ]; then
+              (cd "$dir" && npm test -- --runInBand)
+            else
+              echo "skip: no recognized test runner"
+            fi
+          done
+
+      # ---------- Minikube ----------
+      - name: Start Minikube
         uses: medyagh/setup-minikube@latest
         with:
-          cpus: max
-          memory: max
-          container-runtime: docker
+          driver: docker
+          cpus: 2
+          memory: 6g
 
-      - name: Enable ingress addon
-        run: minikube addons enable ingress
-
-      - name: Build Docker images inside minikube
+      - name: Enable Ingress addon and wait
         run: |
-          eval $(minikube docker-env)
+          for i in 1 2 3; do
+            minikube addons enable ingress && break
+            sleep 10
+          done
+          kubectl wait --namespace ingress-nginx \
+            --for=condition=available deployment/ingress-nginx-controller \
+            --timeout=600s
+
+      # ---------- Образы внутри Minikube ----------
+      - name: Build Docker images inside Minikube
+        run: |
+          set -e
+          eval "$(minikube docker-env -s sh)"
           docker build -t hotels/loyalty:latest     ./v2/service_loyalty
           docker build -t hotels/payment:latest     ./v2/service_payment
           docker build -t hotels/reservation:latest ./v2/service_reservation
           docker build -t hotels/gateway:latest     ./v2/service_gateway
 
-      - name: Install Helm
-        uses: azure/setup-helm@v3
-        with:
-          version: 'v3.12.0'
-
-      - name: Install PostgreSQL
+      # ---------- PostgreSQL ----------
+      - name: Install PostgreSQL (Bitnami OCI)
         run: |
-          # Традиционный HTTP-репозиторий Bitnami, с фолбэком на OCI
-          helm repo add bitnami https://charts.bitnami.com/bitnami || true
-          helm repo update || true
-
-          helm upgrade --install postgres bitnami/postgresql \
+          helm upgrade --install postgres \
+            oci://registry-1.docker.io/bitnamicharts/postgresql \
             --set auth.postgresPassword=postgres \
             --set primary.persistence.enabled=false \
-            --wait --timeout 5m \
-          || {
-            echo "Traditional repo failed, retrying via OCI..."
-            helm uninstall postgres || true
-            helm upgrade --install postgres oci://registry-1.docker.io/bitnamicharts/postgresql \
-              --set auth.postgresPassword=postgres \
-              --set primary.persistence.enabled=false \
-              --wait --timeout 5m
-          }
+            --timeout 5m
 
-      - name: Wait for PostgreSQL pod
-        run: kubectl wait --for=condition=Ready pod/postgres-postgresql-0 --timeout=180s
+      - name: Wait for PostgreSQL
+        run: kubectl rollout status statefulset/postgres-postgresql --timeout=300s
 
       - name: Create per-service databases
         run: |
-          # Пароль суперпользователя postgres (ключ postgres-password в секрете)
+          set -e
           PGPASSWORD=$(kubectl get secret postgres-postgresql \
             -o jsonpath="{.data.postgres-password}" | base64 -d)
 
           for db in loyalties payments reservations; do
-            echo "Ensuring database: $db"
-
             exists=$(kubectl exec postgres-postgresql-0 -- \
               env PGPASSWORD="$PGPASSWORD" \
-              psql -U postgres -tAc \
-              "SELECT 1 FROM pg_database WHERE datname='$db'")
-
+              psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'")
             if [ "$exists" != "1" ]; then
               kubectl exec postgres-postgresql-0 -- \
                 env PGPASSWORD="$PGPASSWORD" \
                 psql -U postgres -c "CREATE DATABASE $db;"
-            else
-              echo "  $db already exists"
             fi
           done
 
-      - name: Copy SQL init scripts into PostgreSQL pod
-        run: |
-          if [ -d ./postgres ] && ls ./postgres/*.sql >/dev/null 2>&1; then
-            kubectl exec postgres-postgresql-0 -- mkdir -p /tmp/init
-            kubectl cp ./postgres/. postgres-postgresql-0:/tmp/init/
-            kubectl exec postgres-postgresql-0 -- ls -la /tmp/init/
-          else
-            echo "No .sql files in ./postgres/ — skipping"
-          fi
-
       - name: Apply SQL init scripts
         run: |
-          cat > /tmp/apply_sql.sh <<'SCRIPT'
-          #!/usr/bin/env bash
-          set +e
+          set -e
+          PGPASSWORD=$(kubectl get secret postgres-postgresql \
+            -o jsonpath="{.data.postgres-password}" | base64 -d)
           shopt -s nullglob
-          files=(/tmp/init/*.sql)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No SQL files, nothing to apply"
-            exit 0
-          fi
-          for f in "${files[@]}"; do
-            echo "=== Applying $f ==="
+
+          for f in ./postgres/*.sql; do
+            base=$(basename "$f" .sql)
             if grep -qE '^[[:space:]]*\\c' "$f"; then
-              echo "  (contains \\c — psql will switch DBs itself)"
-              psql -U postgres -d postgres -f "$f"
+              db=postgres
             else
-              base=$(basename "$f" .sql)
               case "$base" in
                 *loyal*)  db=loyalties ;;
                 *pay*)    db=payments ;;
                 *reserv*) db=reservations ;;
                 *)        db=postgres ;;
               esac
-              echo "  (no \\c — applying to $db)"
-              psql -U postgres -d "$db" -f "$f"
             fi
+            echo "=== $f -> $db ==="
+            kubectl exec -i postgres-postgresql-0 -- \
+              env PGPASSWORD="$PGPASSWORD" \
+              psql -v ON_ERROR_STOP=1 -U postgres -d "$db" -f - < "$f"
           done
-          exit 0
-          SCRIPT
 
-          PGPASSWORD=$(kubectl get secret postgres-postgresql \
-            -o jsonpath="{.data.postgres-password}" | base64 -d)
-
-          kubectl cp /tmp/apply_sql.sh postgres-postgresql-0:/tmp/apply_sql.sh
-          kubectl exec postgres-postgresql-0 -- chmod +x /tmp/apply_sql.sh
-          kubectl exec postgres-postgresql-0 -- \
-            env PGPASSWORD="$PGPASSWORD" /tmp/apply_sql.sh
-      
       - name: Verify DB schemas
         run: |
+          set -e
           PGPASSWORD=$(kubectl get secret postgres-postgresql \
             -o jsonpath="{.data.postgres-password}" | base64 -d)
-
           for db in loyalties payments reservations; do
-            echo "=== $db ==="
             count=$(kubectl exec postgres-postgresql-0 -- \
               env PGPASSWORD="$PGPASSWORD" \
               psql -U postgres -d "$db" -tAc \
               "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public'")
-            echo "  tables: $count"
-            kubectl exec postgres-postgresql-0 -- \
-              env PGPASSWORD="$PGPASSWORD" psql -U postgres -d "$db" -c "\dt"
+            echo "$db: $count tables"
+            test "$count" -gt 0
           done
 
-
-
-
-          
-      #- name: Preload Keycloak images into minikube
-      #  run: |
-      #    eval $(minikube docker-env)
-      #    docker pull bitnamilegacy/keycloak:26.3.3-debian-12-r0
-      #    docker pull bitnamilegacy/postgresql:17.6.0-debian-12-r0
-      #    docker pull bitnamilegacy/os-shell:12-debian-12-r51
-
+      # ---------- Keycloak ----------
       - name: Deploy Keycloak
         run: |
-          helm upgrade --install keycloak bitnami/keycloak \
-            -f deploy/helm/hotels-service/values-keycloak.yaml \
-            --wait --timeout 20m
+          kubectl apply -f deploy/keycloak/keycloak.yaml
+          kubectl rollout status deployment/keycloak --timeout=300s
 
-      - name: Wait for Keycloak
-        run: kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=keycloak --timeout=300s
-
-      - name: Add keycloak.local to hosts
-        run: echo "127.0.0.1 keycloak.local" | sudo tee -a /etc/hosts
-
-      - name: Configure Keycloak (realm, client, user)
+      - name: Configure Keycloak realm, client and user
+        env:
+          KC_CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
+          KC_USERNAME: ${{ secrets.KEYCLOAK_TEST_USERNAME }}
+          KC_PASSWORD: ${{ secrets.KEYCLOAK_TEST_PASSWORD }}
         run: |
           set -euo pipefail
+          KC_POD=$(kubectl get pod -l app=keycloak -o jsonpath='{.items[0].metadata.name}')
+          KCADM=/opt/keycloak/bin/kcadm.sh
+          CONFIG=/tmp/kcadm.config
 
-          KC_POD=$(kubectl get pod -l app.kubernetes.io/name=keycloak \
-            -o jsonpath="{.items[0].metadata.name}")
-          KCADM="/opt/bitnami/keycloak/bin/kcadm.sh"
-          CONFIG="/tmp/kcadm.config"
-
-          # 1. Логин (создаёт конфиг-файл в /tmp)
-          kubectl exec "$KC_POD" -- "$KCADM" config credentials \
-            --config "$CONFIG" \
-            --server http://localhost:8080 \
-            --realm master --user admin --password admin
-
-          # 2. Realm
-          kubectl exec "$KC_POD" -- "$KCADM" create realms \
-            --config "$CONFIG" \
-            -s realm=rsoi -s enabled=true
-
-          # 3. Client (Resource Owner Password flow)
-          kubectl exec "$KC_POD" -- "$KCADM" create clients \
-            --config "$CONFIG" \
-            -r rsoi \
-            -s clientId=gateway-client \
-            -s enabled=true \
-            -s publicClient=false \
-            -s directAccessGrantsEnabled=true \
-            -s secret=my-secret
-
-          # 4. Пользователь
-          kubectl exec "$KC_POD" -- "$KCADM" create users \
-            --config "$CONFIG" \
-            -r rsoi -s username="${{ secrets.KEYCLOAK_TEST_USERNAME }}" -s enabled=true
-
-          kubectl exec "$KC_POD" -- "$KCADM" set-password \
-            --config "$CONFIG" \
-            -r rsoi --username "${{ secrets.KEYCLOAK_TEST_USERNAME }}" --new-password "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
-
-      - name: Get test JWT token
-        run: |
-          # Получаем токен через Resource Owner Password flow
-          TOKEN=$(curl -s -X POST "http://keycloak.local/realms/rsoi/protocol/openid-connect/token" \
-            -H "Content-Type: application/x-www-form-urlencoded" \
-            -d "grant_type=password" \
-            -d "client_id=gateway-client" \
-            -d "client_secret=my-secret" \
-            -d "username=testuser" \
-            -d "password=password" | jq -r '.access_token')
-          echo "TOKEN=$TOKEN" >> $GITHUB_ENV
-
-
-
-
-
-
-
-
-          
-      - name: Deploy services with Helm
-        run: |
-          helm upgrade --install loyalty     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-loyalty.yaml
-          helm upgrade --install payment     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-payment.yaml
-          helm upgrade --install reservation ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-reservation.yaml
-          helm upgrade --install gateway     ./deploy/helm/hotels-service -f deploy/helm/hotels-service/values-gateway.yaml
-
-      - name: Wait for all deployments
-        run: |
-          for d in loyalty payment reservation gateway; do
-            kubectl rollout status deployment/$d --timeout=120s
+          # Admin REST может быть готов чуть позже readiness-пробы
+          for i in $(seq 1 30); do
+            if kubectl exec "$KC_POD" -- "$KCADM" config credentials \
+                 --server http://localhost:8080 --realm master \
+                 --user admin --password admin --config "$CONFIG" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
           done
 
-      - name: Verify cluster state
+          # Realm
+          if ! kubectl exec "$KC_POD" -- "$KCADM" get realms/"$KC_REALM" \
+               --config "$CONFIG" >/dev/null 2>&1; then
+            kubectl exec "$KC_POD" -- "$KCADM" create realms \
+              -s realm="$KC_REALM" -s enabled=true -s sslRequired=NONE \
+              --config "$CONFIG"
+          fi
+
+          # Client
+          CID=$(kubectl exec "$KC_POD" -- "$KCADM" get clients -r "$KC_REALM" \
+            -q clientId="$KC_CLIENT_ID" --fields id --format csv --noquotes \
+            --config "$CONFIG" | tr -d '\r')
+
+          if [ -z "$CID" ]; then
+            kubectl exec "$KC_POD" -- "$KCADM" create clients -r "$KC_REALM" \
+              -s clientId="$KC_CLIENT_ID" \
+              -s enabled=true \
+              -s publicClient=false \
+              -s standardFlowEnabled=false \
+              -s directAccessGrantsEnabled=true \
+              -s serviceAccountsEnabled=false \
+              -s clientAuthenticatorType=client-secret \
+              --config "$CONFIG"
+            CID=$(kubectl exec "$KC_POD" -- "$KCADM" get clients -r "$KC_REALM" \
+              -q clientId="$KC_CLIENT_ID" --fields id --format csv --noquotes \
+              --config "$CONFIG" | tr -d '\r')
+          fi
+
+          kubectl exec "$KC_POD" -- "$KCADM" update clients/"$CID" -r "$KC_REALM" \
+            -s enabled=true \
+            -s publicClient=false \
+            -s standardFlowEnabled=false \
+            -s directAccessGrantsEnabled=true \
+            -s secret="$KC_CLIENT_SECRET" \
+            --config "$CONFIG"
+
+          # User
+          UID=$(kubectl exec "$KC_POD" -- "$KCADM" get users -r "$KC_REALM" \
+            -q username="$KC_USERNAME" --fields id --format csv --noquotes \
+            --config "$CONFIG" | tr -d '\r')
+
+          if [ -z "$UID" ]; then
+            kubectl exec "$KC_POD" -- "$KCADM" create users -r "$KC_REALM" \
+              -s username="$KC_USERNAME" \
+              -s enabled=true \
+              -s email="$KC_USERNAME@example.com" \
+              -s firstName=Test \
+              -s lastName=User \
+              -s emailVerified=true \
+              --config "$CONFIG"
+            UID=$(kubectl exec "$KC_POD" -- "$KCADM" get users -r "$KC_REALM" \
+              -q username="$KC_USERNAME" --fields id --format csv --noquotes \
+              --config "$CONFIG" | tr -d '\r')
+          fi
+
+          kubectl exec "$KC_POD" -- "$KCADM" update users/"$UID" -r "$KC_REALM" \
+            -s enabled=true -s emailVerified=true \
+            --config "$CONFIG"
+
+          # Не-временный пароль: temporary=false
+          kubectl exec "$KC_POD" -- "$KCADM" update users/"$UID"/reset-password \
+            -r "$KC_REALM" \
+            -s type=password \
+            -s value="$KC_PASSWORD" \
+            -s temporary=false \
+            -n \
+            --config "$CONFIG"
+
+      # ---------- Сервисы ----------
+      - name: Deploy services with Helm
         run: |
-          kubectl get pods
-          kubectl get svc
-          kubectl get ingress
+          set -e
+          for svc in loyalty payment reservation gateway; do
+            helm upgrade --install "$svc" ./deploy/helm/hotels-service \
+              -f "deploy/helm/hotels-service/values-$svc.yaml"
+          done
 
-      - name: Smoke test via Ingress
+      - name: Wait for service deployments
         run: |
-          IP=$(minikube ip)
-          echo "Testing http://$IP/api/v1/hotels with Host: gateway.local"
-          curl -sS -f -H "Host: gateway.local" "http://$IP/api/v1/hotels" | head -c 500 || \
-            echo "Smoke test returned non-2xx (non-fatal — check reservation logs)"
+          set -e
+          for d in loyalty payment reservation gateway; do
+            kubectl rollout status "deployment/$d" --timeout=180s
+          done
 
-      - name: Wait before services are ready
-        run: kubectl wait -n default -l app.kubernetes.io/instance=gateway pod --for=condition=Ready --timeout=3m
-      
-      # TODO setup parameters in classroom/autograding.json
-      - name: Install newman
-        run: npm install -g newman
-      
-      - name: Setup hosts and port-forward for tests
+      # ---------- Ingress и DNS ----------
+      - name: Apply Ingress and add hosts
         run: |
-          echo "127.0.0.1 gateway.local" | sudo tee -a /etc/hosts
-          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
-          sleep 3
-          curl -s -o /dev/null -w "%{http_code}\n" -H "Host: gateway.local" http://localhost:8080/api/v1/hotels
+          set -e
+          kubectl apply -f deploy/ingress/hotels-ingress.yaml
+          MINIKUBE_IP=$(minikube ip)
+          echo "$MINIKUBE_IP gateway.local keycloak.local" | sudo tee -a /etc/hosts
 
+          # Даём ingress-nginx время применить маршруты
+          for i in $(seq 1 60); do
+            if curl -fsS http://keycloak.local/realms/master >/dev/null 2>&1 \
+               && [ "$(curl -s -o /dev/null -w '%{http_code}' http://gateway.local/api/v1/hotels)" = "401" ]; then
+              echo "Ingress is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Ingress did not become ready" >&2
+          exit 1
 
-
-          
-
-      
-      - name: Setup hosts and port-forward
+      # ---------- Получение JWT ----------
+      - name: Get test JWT token
+        env:
+          KC_CLIENT_SECRET: ${{ secrets.KEYCLOAK_CLIENT_SECRET }}
+          KC_USERNAME: ${{ secrets.KEYCLOAK_TEST_USERNAME }}
+          KC_PASSWORD: ${{ secrets.KEYCLOAK_TEST_PASSWORD }}
         run: |
-          echo "127.0.0.1 gateway.local keycloak.local" | sudo tee -a /etc/hosts
-          kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80 &
-          kubectl port-forward -n default svc/keycloak 8080:80 &   # если Keycloak тоже через Ingress — этот не нужен
-          sleep 3
-      - name: Start minikube tunnel
-        run: |
-          minikube tunnel &> /dev/null &
-          sleep 30
-      - name: Diagnose network
-        run: |
-          echo "=== Tunnel? ==="
-          ps aux | grep -i "minikube tunnel" | grep -v grep || echo "tunnel not running"
+          set -euo pipefail
+          TOKEN=$(curl -fsS -X POST \
+            "http://keycloak.local/realms/$KC_REALM/protocol/openid-connect/token" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "grant_type=password" \
+            --data-urlencode "client_id=$KC_CLIENT_ID" \
+            --data-urlencode "client_secret=$KC_CLIENT_SECRET" \
+            --data-urlencode "username=$KC_USERNAME" \
+            --data-urlencode "password=$KC_PASSWORD" \
+            --data-urlencode "scope=openid profile email" \
+            | jq -r '.access_token')
 
-          echo "=== Ingress svc type ==="
-          kubectl get svc -n ingress-nginx
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+            echo "No access_token returned" >&2
+            exit 1
+          fi
 
-          echo "=== Endpoints ==="
-          kubectl get endpoints gateway keycloak
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          export TOKEN
 
-          echo "=== Pods ==="
-          kubectl get pods -o wide
+          python3 - <<'PY'
+          import base64, json, os
+          token = os.environ["TOKEN"]
+          parts = token.split(".")
+          assert len(parts) == 3, "not a JWT"
+          payload_b64 = parts[1] + "=" * (-len(parts[1]) % 4)
+          payload = json.loads(base64.urlsafe_b64decode(payload_b64))
 
-          echo "=== Gateway pod status ==="
-          kubectl describe pod -l app.kubernetes.io/instance=gateway | tail -30
-          kubectl logs -l app.kubernetes.io/instance=gateway --tail=50
+          assert payload.get("exp"), "JWT has no exp"
+          assert payload.get("preferred_username"), "JWT has no preferred_username"
+          assert payload.get("iss") == "http://keycloak.local/realms/rsoi", \
+              f"unexpected iss: {payload.get('iss')}"
 
-          echo "=== Keycloak pod status ==="
-          kubectl describe pod -l app.kubernetes.io/name=keycloak | tail -20
+          scope = payload.get("scope", "")
+          for s in ("openid", "profile", "email"):
+              assert s in scope.split(), f"scope missing {s}: {scope}"
 
-          echo "=== Listening on host ==="
-          sudo ss -tlnp | grep -E ':80|:8080|:8081' || true
+          print("JWT OK:", payload["preferred_username"], payload["iss"], scope)
+          PY
 
-          echo "=== Hosts file ==="
-          cat /etc/hosts
-      
+      # ---------- Newman ----------
       - name: Run API Tests
-        uses: matt-ball/newman-action@master
+        uses: matt-ball/newman-action@v2.0.0
         with:
           collection: v2/postman/collection.json
           environment: v2/postman/environment.json
@@ -323,16 +335,8 @@ jobs:
               {"key": "clientSecret", "value": "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"}
             ]
 
+      # ---------- Autograding ----------
       - uses: education/autograding@v1
         id: autograder
+        if: always()
         continue-on-error: true
-
-      #- name: Github auto grader mark
-      #  uses: Romanow/google-sheet-autograder-marker@v1.0
-      #  with:
-      #    google_token: ${{secrets.GOOGLE_API_KEY}}
-      #    sheet_id: "1xkgjUX6Qmk7rdJG-QPOToav-HWWtthJjnShIKnw3oIY"
-      #    homework_number: 5
-      #    user_column: 'D'
-      #    column_offset: 'F'
-      #    mark: "'+"
