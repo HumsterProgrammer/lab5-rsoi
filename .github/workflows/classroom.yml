@@ -51,6 +51,7 @@ jobs:
         uses: medyagh/setup-minikube@latest
         with:
           driver: docker
+          container-runtime: docker
           cpus: 2
           memory: 6g
 
@@ -68,11 +69,10 @@ jobs:
       - name: Build Docker images inside Minikube
         run: |
           set -e
-          eval "$(minikube docker-env -s sh)"
-          docker build -t hotels/loyalty:latest     ./v2/service_loyalty
-          docker build -t hotels/payment:latest     ./v2/service_payment
-          docker build -t hotels/reservation:latest ./v2/service_reservation
-          docker build -t hotels/gateway:latest     ./v2/service_gateway
+          minikube image build -t hotels/loyalty:latest     ./v2/service_loyalty
+          minikube image build -t hotels/payment:latest     ./v2/service_payment
+          minikube image build -t hotels/reservation:latest ./v2/service_reservation
+          minikube image build -t hotels/gateway:latest     ./v2/service_gateway
 
       # ---------- PostgreSQL ----------
       - name: Install PostgreSQL (Bitnami OCI)
