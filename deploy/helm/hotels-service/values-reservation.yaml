@@ -16,5 +16,3 @@ env:
   KEYCLOAK_ISSUER_URI: "http://keycloak/realms/rsoi"
 ingress:
   enabled: false
-securityContext:
-  runAsNonRoot: false
