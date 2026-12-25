@@ -12,8 +12,9 @@ env:
   RESERVATION_URL: "http://reservation:8070"
   PAYMENT_URL: "http://payment:8060"
   LOYALTY_URL: "http://loyalty:8050"
-  KEYCLOAK_URL: "http://keycloak.local"
+  KEYCLOAK_URL: "http://keycloak"
   KEYCLOAK_REALM: "rsoi"
+  KEYCLOAK_ISSUER_URI: "http://keycloak/realms/rsoi"
 
 ingress:
   enabled: true

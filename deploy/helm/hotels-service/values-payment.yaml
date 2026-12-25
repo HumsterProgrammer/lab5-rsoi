@@ -11,7 +11,8 @@ env:
   DB_NAME: "payments"
   DB_USER: "postgres"
   DB_PASSWORD: "postgres"
-  KEYCLOAK_URL: "http://keycloak.local"
+  KEYCLOAK_URL: "http://keycloak"
   KEYCLOAK_REALM: "rsoi"
+  KEYCLOAK_ISSUER_URI: "http://keycloak/realms/rsoi"
 ingress:
   enabled: false

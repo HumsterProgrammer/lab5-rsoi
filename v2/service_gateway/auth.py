@@ -4,14 +4,16 @@ from jwt import PyJWKClient
 from functools import wraps
 from flask import request, jsonify
 
-# URL для получения метаданных OIDC
-KEYCLOAK_BASE = os.environ.get("KEYCLOAK_URL", "http://keycloak.local")
+# Внутренний адрес Keycloak — для загрузки JWKs
+KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak")
 REALM = os.environ.get("KEYCLOAK_REALM", "rsoi")
-ISSUER = f"{KEYCLOAK_BASE}/realms/{REALM}"
-JWKS_URI = f"{ISSUER}/protocol/openid-connect/certs"
 
-# PyJWKClient кэширует ключи и автоматически обновляет их при смене kid
-# Это удовлетворяет требованию "запрос к IdP делать не нужно" после старта
+# Issuer, который реально прописан в токене (внешний URL, через который получают токен)
+# Если не задан — падаем на внутренний (для сред без Ingress)
+ISSUER = os.environ.get("KEYCLOAK_ISSUER_URI", f"{KEYCLOAK_URL}/realms/{REALM}")
+
+JWKS_URI = f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/certs"
+
 jwks_client = PyJWKClient(JWKS_URI, cache_keys=True, lifespan=300)
 
 def token_required(f):
@@ -24,7 +26,10 @@ def token_required(f):
         token = auth_header.split(" ")[1]
         try:
             # Получаем ключ для проверки подписи
-            signing_key = jwks_client.get_signing_key_from_jwt(token)
+            try:
+                signing_key = jwks_client.get_signing_key_from_jwt(token)
+            except Exception:
+                return jsonify({"message": "Unable to fetch signing keys"}), 401
 
             # Декодируем и валидируем токен
             payload = jwt.decode(

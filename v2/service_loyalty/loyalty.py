@@ -1,6 +1,7 @@
 import os
 import psycopg2
 from flask import Flask, request, jsonify
+from auth import token_required
 
 app = Flask(__name__)
 

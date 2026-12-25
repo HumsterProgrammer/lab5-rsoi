@@ -3,6 +3,7 @@ import math
 from datetime import date
 import requests
 from flask import Flask, request, jsonify
+from auth import token_required
 
 app = Flask(__name__)
 
@@ -23,10 +24,13 @@ def _err(message, status):
     return jsonify({"message": message}), status
 
 
+def _auth_headers():
+    return {"Authorization": request.headers.get("Authorization")}
+
 def _payment_info(payment_uid):
-    """Gateway сам ходит в Payment за деталями платежа."""
     try:
-        r = _get(f"{PAYMENT_URL}/api/v1/payments/{payment_uid}")
+        r = _get(f"{PAYMENT_URL}/api/v1/payments/{payment_uid}",
+                 headers=_auth_headers(), timeout=30)
     except requests.RequestException:
         return None
     if r.status_code != 200:
@@ -55,11 +59,14 @@ def health():
 
 
 @app.route("/api/v1/hotels", methods=["GET"])
+@token_required
 def get_hotels():
     try:
-        r = _get(f"{RESERVATION_URL}/api/v1/hotels", headers=None)
-        r = requests.get(f"{RESERVATION_URL}/api/v1/hotels",
-                         params=request.args.to_dict(), timeout=30)
+        r = _get(
+            f"{RESERVATION_URL}/api/v1/hotels",
+            headers={"Authorization": request.headers.get("Authorization")},
+            timeout=30,
+        )
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -73,9 +80,9 @@ def get_loyalty():
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
     try:
-        r = _get(f"{LOYALTY_URL}/api/v1/loyalty", headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
+        r = _get(f"{LOYALTY_URL}/api/v1/loyalty", headers=_auth_headers()) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Loyalty service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -89,7 +96,7 @@ def list_reservations():
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations",
                  headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
@@ -106,7 +113,7 @@ def get_reservation(reservation_uid):
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
                  headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
@@ -123,7 +130,7 @@ def get_me():
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
     try:
         r_res = _get(f"{RESERVATION_URL}/api/v1/reservations",
                      headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
@@ -163,7 +170,7 @@ def create_reservation():
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
     data = request.get_json(silent=True) or {}
     hotel_uid = data.get("hotelUid")
     start_date_str = data.get("startDate")
@@ -180,7 +187,7 @@ def create_reservation():
 
     # 1. Hotel
     try:
-        r = _get(f"{RESERVATION_URL}/api/v1/hotels/{hotel_uid}")
+        r = _get(f"{RESERVATION_URL}/api/v1/hotels/{hotel_uid}", headers=_auth_headers())
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -205,7 +212,7 @@ def create_reservation():
 
     # 4. Payment
     try:
-        r = _post(f"{PAYMENT_URL}/api/v1/payments", json_body={"price": final_price})
+        r = _post(f"{PAYMENT_URL}/api/v1/payments", headers=_auth_headers(), json_body={"price": final_price})
     except requests.RequestException as e:
         return _err(f"Payment service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -217,7 +224,7 @@ def create_reservation():
     try:
         r = _post(
             f"{RESERVATION_URL}/api/v1/reservations",
-            headers={"Authorization": request.headers.get("Authorization")},#{"X-User-Name": username},
+            headers=_auth_headers(),#{"X-User-Name": username},
             json_body={
                 "hotelUid": hotel_uid,
                 "paymentUid": payment_uid,
@@ -235,7 +242,7 @@ def create_reservation():
     try:
         _post(f"{LOYALTY_URL}/api/v1/loyalty/increment",
               #headers={"X-User-Name": username})
-              headers={"Authorization": request.headers.get("Authorization")})
+              headers=_auth_headers())
     except requests.RequestException:
         pass
 
@@ -263,14 +270,14 @@ def delete_reservation(reservation_uid):
     #username = request.headers.get("X-User-Name")
     username = request.jwt_payload.get("preferred_username")
     if not username:
-        return _err("X-User-Name header is required", 400)
+        return _err("Username not found in token", 401)
 
     # 1. Cancel reservation
     try:
         r = requests.delete(
             f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
             #headers={"X-User-Name": username}, timeout=30,
-            headers={"Authorization": request.headers.get("Authorization")}, timeout=30,
+            headers=_auth_headers()}, timeout=30,
         )
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
@@ -280,7 +287,7 @@ def delete_reservation(reservation_uid):
 
     # 2. Cancel payment
     try:
-        _post(f"{PAYMENT_URL}/api/v1/payments/{payment_uid}/cancel")
+        _post(f"{PAYMENT_URL}/api/v1/payments/{payment_uid}/cancel", headers=_auth_headers())
     except requests.RequestException:
         pass
 

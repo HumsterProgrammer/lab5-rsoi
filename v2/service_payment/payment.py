@@ -2,6 +2,8 @@ import os
 import uuid
 import psycopg2
 from flask import Flask, request, jsonify
+from auth import token_required
+
 
 app = Flask(__name__)
 
@@ -24,6 +26,7 @@ def health():
 
 
 @app.route("/api/v1/payments", methods=["POST"])
+@token_required
 def create_payment():
     data = request.get_json(silent=True) or {}
     price = data.get("price")
@@ -44,6 +47,7 @@ def create_payment():
 
 
 @app.route("/api/v1/payments/<payment_uid>", methods=["GET"])
+@token_required
 def get_payment(payment_uid):
     conn = get_conn()
     with conn.cursor() as cur:
@@ -59,6 +63,7 @@ def get_payment(payment_uid):
 
 
 @app.route("/api/v1/payments/<payment_uid>/cancel", methods=["POST"])
+@token_required
 def cancel_payment(payment_uid):
     conn = get_conn()
     with conn, conn.cursor() as cur:
