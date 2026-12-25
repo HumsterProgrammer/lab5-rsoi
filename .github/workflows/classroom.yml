@@ -149,16 +149,16 @@ jobs:
 
 
           
-      - name: Preload Keycloak images into minikube
-        run: |
-          eval $(minikube docker-env)
-          docker pull bitnamilegacy/keycloak:26.3.3-debian-12-r0
-          docker pull bitnamilegacy/postgresql:17.6.0-debian-12-r0
-          docker pull bitnamilegacy/os-shell:12-debian-12-r51
+      #- name: Preload Keycloak images into minikube
+      #  run: |
+      #    eval $(minikube docker-env)
+      #    docker pull bitnamilegacy/keycloak:26.3.3-debian-12-r0
+      #    docker pull bitnamilegacy/postgresql:17.6.0-debian-12-r0
+      #    docker pull bitnamilegacy/os-shell:12-debian-12-r51
 
       - name: Deploy Keycloak
         run: |
-          helm upgrade --install bitnamilegacy/keycloak:26.3.3 \
+          helm upgrade --install keycloak bitnami/keycloak:26.3.3 \
             -f deploy/helm/hotels-service/keycloak-values.yaml \
             --wait --timeout 20m
 
