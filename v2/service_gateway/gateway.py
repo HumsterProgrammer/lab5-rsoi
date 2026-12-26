@@ -392,7 +392,7 @@ def delete_reservation(reservation_uid):
         r = requests.delete(
             f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
             #headers={"X-User-Name": username}, timeout=30,
-            headers=_auth_headers()}, timeout=30,
+            headers=_auth_headers(), timeout=30,
         )
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
