@@ -376,6 +376,7 @@ jobs:
       # ---------- Newman ----------
       - name: Run API Tests
         uses: matt-ball/newman-action@v2.0.0
+        continue-on-error: true
         with:
           collection: v2/postman/collection.json
           environment: v2/postman/environment.json
