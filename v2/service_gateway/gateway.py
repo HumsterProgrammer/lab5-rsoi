@@ -152,7 +152,7 @@ def _err(message, status):
 
 
 def _auth_headers():
-    return {"Authorization": request.headers.get("Authorization")}
+    return {"Authorization": request.headers.get("token")} #"Authorization"
 
 def _payment_info(payment_uid):
     try:
@@ -226,7 +226,7 @@ def list_reservations():
         return _err("Username not found in token", 401)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations",
-                 headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
+                 headers=_auth_headers()) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -243,7 +243,7 @@ def get_reservation(reservation_uid):
         return _err("Username not found in token", 401)
     try:
         r = _get(f"{RESERVATION_URL}/api/v1/reservations/{reservation_uid}",
-                 headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
+                 headers=_auth_headers()) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
@@ -260,9 +260,9 @@ def get_me():
         return _err("Username not found in token", 401)
     try:
         r_res = _get(f"{RESERVATION_URL}/api/v1/reservations",
-                     headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
+                     headers=_auth_headers()) #{"X-User-Name": username})
         r_loy = _get(f"{LOYALTY_URL}/api/v1/loyalty",
-                     headers={"Authorization": request.headers.get("Authorization")}) #{"X-User-Name": username})
+                     headers=_auth_headers()) #{"X-User-Name": username})
     except requests.RequestException as e:
         return _err(f"Upstream service unavailable: {e}", 502)
     if r_loy.status_code != 200:

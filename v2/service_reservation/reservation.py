@@ -134,7 +134,7 @@ def list_reservations():
     return jsonify([_reservation_row(r) for r in rows]), 200
 
 
-@app.route("/api/v1/reservations/<uuid:reservation_uid>", methods=["GET"])
+@app.route("/api/v1/reservations/<reservation_uid>", methods=["GET"])
 @token_required                                     # ← добавлено
 def get_reservation(reservation_uid):
     username = _current_username()                  # ← убран X-User-Name
