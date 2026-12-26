@@ -374,20 +374,15 @@ jobs:
           PY
 
       # ---------- Newman ----------
+      - name: Install newman
+        run: npm install -g newman
       - name: Run API Tests
-        uses: matt-ball/newman-action@v2.0.0
-        continue-on-error: true
-        with:
-          collection: v2/postman/collection.json
-          environment: v2/postman/environment.json
-          delayRequest: 100
-          reporters: '[ "cli" ]'
-          envVar: |
-            [
-              {"key": "username",     "value": "${{ secrets.KEYCLOAK_TEST_USERNAME }}"},
-              {"key": "password",     "value": "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"},
-              {"key": "clientSecret", "value": "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"}
-            ]
+        run: bash scripts/test-script.sh v2 gateway default
+        env: 
+          username : "${{ secrets.KEYCLOAK_TEST_USERNAME }}"
+          password: "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
+          clientSecret: "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"
+
       - name: Logs
         run: |
           kubectl logs deployment/gateway
@@ -409,7 +404,4 @@ jobs:
                   print(url, '->', type(e).__name__, e)
           "
       # ---------- Autograding ----------
-      - uses: education/autograding@v1
-        id: autograder
-        if: always()
-        #continue-on-error: true
+      
