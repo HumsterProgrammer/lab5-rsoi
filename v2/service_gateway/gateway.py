@@ -195,6 +195,7 @@ def get_hotels():
             headers={"Authorization": request.headers.get("Authorization")},
             timeout=30,
         )
+        print(r)
     except requests.RequestException as e:
         return _err(f"Reservation service unavailable: {e}", 502)
     if r.status_code != 200:
