@@ -387,7 +387,10 @@ jobs:
               {"key": "password",     "value": "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"},
               {"key": "clientSecret", "value": "${{ secrets.KEYCLOAK_CLIENT_SECRET }}"}
             ]
-
+      - name: Logs
+        run: |
+          kubectl logs deployment/gateway
+          kubectl logs deployment/loyalty
       # ---------- Autograding ----------
       - uses: education/autograding@v1
         id: autograder
