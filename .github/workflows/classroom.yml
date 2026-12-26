@@ -391,6 +391,8 @@ jobs:
       - name: Logs
         run: |
           kubectl logs deployment/gateway
+          kubectl logs deployment/reservation
+          kubectl logs deployment/payment
           kubectl logs deployment/loyalty
           # 1. На каком порту сервис keycloak
           kubectl get svc keycloak -o yaml | grep -A4 ports
