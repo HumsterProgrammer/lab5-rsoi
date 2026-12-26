@@ -1,15 +1,130 @@
-import os
-import math
-from datetime import date
-import requests
-from flask import Flask, request, jsonify
-from auth import token_required
+import secrets
+from urllib.parse import urlencode
+from flask import session
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-change-me")
 
-RESERVATION_URL = os.environ.get("RESERVATION_URL", "http://localhost:8070")
-PAYMENT_URL = os.environ.get("PAYMENT_URL", "http://localhost:8060")
-LOYALTY_URL = os.environ.get("LOYALTY_URL", "http://localhost:8050")
+# Keycloak: внутренний URL для серверных запросов (token exchange)
+KEYCLOAK_INTERNAL_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak").rstrip("/")
+
+# Keycloak: публичный URL для редиректа браузера (через Ingress)
+KEYCLOAK_PUBLIC_URL = os.environ.get("KEYCLOAK_PUBLIC_URL", "http://keycloak.local").rstrip("/")
+
+# Публичный URL самого gateway — из него строится redirect_uri
+GATEWAY_PUBLIC_URL = os.environ.get("GATEWAY_PUBLIC_URL", "http://gateway.local").rstrip("/")
+
+KEYCLOAK_REALM = os.environ.get("KEYCLOAK_REALM", "rsoi")
+KEYCLOAK_CLIENT_ID = os.environ.get("KEYCLOAK_CLIENT_ID", "gateway-client")
+KEYCLOAK_CLIENT_SECRET = os.environ.get("KEYCLOAK_CLIENT_SECRET", "")
+
+
+
+
+def _keycloak_auth_endpoint():
+    return f"{KEYCLOAK_PUBLIC_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/auth"
+
+
+def _keycloak_token_endpoint():
+    return f"{KEYCLOAK_INTERNAL_URL}/realms/{KEYCLOAK_REALM}/protocol/openid-connect/token"
+
+
+@app.route("/api/v1/authorize", methods=["GET"])
+def authorize():
+    """
+    OAuth2 Authorization Code flow: точка входа.
+    Не защищена JWT (исключение из README).
+    Редиректит браузер на Keycloak.
+    """
+    redirect_uri = f"{GATEWAY_PUBLIC_URL}/api/v1/callback"
+    state = secrets.token_urlsafe(32)
+    session["oauth_state"] = state
+    session["oauth_redirect_uri"] = redirect_uri
+
+    params = {
+        "client_id": KEYCLOAK_CLIENT_ID,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "openid profile email",
+        "state": state,
+    }
+    return redirect(f"{_keycloak_auth_endpoint()}?{urlencode(params)}", code=302)
+
+
+@app.route("/api/v1/callback", methods=["GET"])
+def callback():
+    """
+    OAuth2 Authorization Code flow: callback.
+    Не защищён JWT (исключение из README).
+    Обменивает code на токены через внутренний URL Keycloak.
+    """
+    # Keycloak мог вернуть ошибку вместо code
+    error = request.args.get("error")
+    if error:
+        return jsonify({
+            "error": error,
+            "error_description": request.args.get("error_description", error),
+        }), 400
+
+    code = request.args.get("code")
+    state = request.args.get("state")
+    if not code:
+        return jsonify({
+            "error": "invalid_request",
+            "error_description": "missing code",
+        }), 400
+
+    expected_state = session.pop("oauth_state", None)
+    redirect_uri = session.pop("oauth_redirect_uri", None) \
+        or f"{GATEWAY_PUBLIC_URL}/api/v1/callback"
+
+    if not expected_state or state != expected_state:
+        return jsonify({
+            "error": "invalid_state",
+            "error_description": "state mismatch",
+        }), 400
+
+    data = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "client_id": KEYCLOAK_CLIENT_ID,
+        "client_secret": KEYCLOAK_CLIENT_SECRET,
+    }
+    try:
+        r = requests.post(
+            _keycloak_token_endpoint(),
+            data=data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            timeout=15,
+        )
+    except requests.RequestException as e:
+        return jsonify({
+            "error": "upstream_error",
+            "error_description": str(e),
+        }), 502
+
+    if r.status_code != 200:
+        return jsonify({
+            "error": "token_exchange_failed",
+            "error_description": r.text,
+        }), 502
+
+    tokens = r.json()
+    return jsonify({
+        "access_token": tokens.get("access_token"),
+        "id_token": tokens.get("id_token"),
+        "refresh_token": tokens.get("refresh_token"),
+        "token_type": tokens.get("token_type"),
+        "expires_in": tokens.get("expires_in"),
+    }), 200
+
+
+
+
+
+
+
 
 
 def _get(url, headers=None, timeout=30):
