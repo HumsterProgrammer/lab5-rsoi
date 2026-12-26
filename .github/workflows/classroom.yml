@@ -309,14 +309,12 @@ jobs:
           fi
 
       # ---------- Ingress и DNS ----------
-      - name: Apply Ingress and add hosts
+      - name: Apply hosts and wait for Ingress
         run: |
           set -e
-          kubectl apply -f deploy/ingress/hotels-ingress.yaml
           MINIKUBE_IP=$(minikube ip)
           echo "$MINIKUBE_IP gateway.local keycloak.local" | sudo tee -a /etc/hosts
 
-          # Даём ingress-nginx время применить маршруты
           for i in $(seq 1 60); do
             if curl -fsS http://keycloak.local/realms/master >/dev/null 2>&1 \
                && [ "$(curl -s -o /dev/null -w '%{http_code}' http://gateway.local/api/v1/hotels)" = "401" ]; then
@@ -325,7 +323,7 @@ jobs:
             fi
             sleep 2
           done
-          echo "Ingress did not become ready" >&2
+          kubectl get ingress
           exit 1
 
       # ---------- Получение JWT ----------
