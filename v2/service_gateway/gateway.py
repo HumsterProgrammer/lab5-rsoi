@@ -189,7 +189,7 @@ def health():
 @token_required
 def get_hotels():
     try:
-        r = _get(
+        r = requests.get(
             f"{RESERVATION_URL}/api/v1/hotels",
             params=request.args.to_dict(),
             headers={"Authorization": request.headers.get("Authorization")},
