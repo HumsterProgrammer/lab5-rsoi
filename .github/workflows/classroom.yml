@@ -377,7 +377,7 @@ jobs:
       - name: Install newman
         run: npm install -g newman
       - name: Run API Tests
-        run: bash scripts/test-script.sh v2 gateway default
+        run: bash ./scripts/test-script.sh v2 gateway default
         env: 
           username : "${{ secrets.KEYCLOAK_TEST_USERNAME }}"
           password: "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
