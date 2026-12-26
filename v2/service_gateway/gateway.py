@@ -191,6 +191,7 @@ def get_hotels():
     try:
         r = _get(
             f"{RESERVATION_URL}/api/v1/hotels",
+            params=request.args.to_dict(),
             headers={"Authorization": request.headers.get("Authorization")},
             timeout=30,
         )
