@@ -4,15 +4,19 @@ from jwt import PyJWKClient
 from functools import wraps
 from flask import request, jsonify
 
-# Внутренний адрес Keycloak — для загрузки JWKs
-KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak")
+
+KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak").rstrip("/")
 REALM = os.environ.get("KEYCLOAK_REALM", "rsoi")
 
-# Issuer, который реально прописан в токене (внешний URL, через который получают токен)
-# Если не задан — падаем на внутренний (для сред без Ingress)
-ISSUER = os.environ.get("KEYCLOAK_ISSUER_URI", f"{KEYCLOAK_URL}/realms/{REALM}")
+ISSUER = os.environ.get(
+    "KEYCLOAK_ISSUER_URI",
+    f"{KEYCLOAK_URL}/realms/{REALM}",
+).rstrip("/")
 
-JWKS_URI = f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/certs"
+JWKS_URI = os.environ.get(
+    "KEYCLOAK_JWKS_URI",
+    f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/certs",
+)
 
 jwks_client = PyJWKClient(JWKS_URI, cache_keys=True, lifespan=300)
 
