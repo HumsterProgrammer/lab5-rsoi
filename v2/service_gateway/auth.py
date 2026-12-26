@@ -24,7 +24,7 @@ jwks_client = PyJWKClient(JWKS_URI, cache_keys=True, lifespan=300)
 def token_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
-        auth_header = request.headers.get("token")
+        auth_header = request.headers.get("Authorization")
         if not auth_header or not auth_header.startswith("Bearer "):
             print("Missing or invalid Authorization header", file=sys.stderr)
             return jsonify({"message": "Missing or invalid Authorization header"}), 401

@@ -152,7 +152,7 @@ def _err(message, status):
 
 
 def _auth_headers():
-    return {"Authorization": request.headers.get("token")} #"Authorization"
+    return {"Authorization": request.headers.get("Authorization")}
 
 def _payment_info(payment_uid):
     try:
