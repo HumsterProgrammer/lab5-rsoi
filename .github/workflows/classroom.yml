@@ -232,7 +232,7 @@ jobs:
             kubectl exec "$KC_POD" -c keycloak -- "$KCADM" create users -r "$KC_REALM" \
               -s username="$KC_USERNAME" \
               -s enabled=true \
-              -s email="$KC_USERNAME@example.com" \
+              -s email="example@example.com" \
               -s firstName=Test \
               -s lastName=User \
               -s emailVerified=true \
