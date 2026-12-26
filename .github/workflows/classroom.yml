@@ -392,6 +392,20 @@ jobs:
         run: |
           kubectl logs deployment/gateway
           kubectl logs deployment/loyalty
+          # 1. На каком порту сервис keycloak
+          kubectl get svc keycloak -o yaml | grep -A4 ports
+          
+          # 2. Попробовать оба варианта из пода gateway
+          kubectl exec deployment/gateway -- python -c "
+          import urllib.request
+          for url in ['http://keycloak/realms/rsoi/protocol/openid-connect/certs',
+                      'http://keycloak:8080/realms/rsoi/protocol/openid-connect/certs']:
+              try:
+                  r = urllib.request.urlopen(url, timeout=5)
+                  print(url, '->', r.status)
+              except Exception as e:
+                  print(url, '->', type(e).__name__, e)
+          "
       # ---------- Autograding ----------
       - uses: education/autograding@v1
         id: autograder
