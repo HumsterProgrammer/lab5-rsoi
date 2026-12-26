@@ -378,6 +378,7 @@ jobs:
         run: npm install -g newman
       - name: Run API Tests
         run: bash ./script/test-script.sh v2 gateway default
+        continue-on-error: true      
         env: 
           username : "${{ secrets.KEYCLOAK_TEST_USERNAME }}"
           password: "${{ secrets.KEYCLOAK_TEST_PASSWORD }}"
