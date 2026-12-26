@@ -11,6 +11,12 @@ from flask import session
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-change-me")
 
+
+RESERVATION_URL = os.environ.get("RESERVATION_URL", "http://reservation:8070").rstrip("/")
+PAYMENT_URL     = os.environ.get("PAYMENT_URL",     "http://payment:8060").rstrip("/")
+LOYALTY_URL     = os.environ.get("LOYALTY_URL",     "http://loyalty:8050").rstrip("/")
+
+
 # Keycloak: внутренний URL для серверных запросов (token exchange)
 KEYCLOAK_INTERNAL_URL = os.environ.get("KEYCLOAK_URL", "http://keycloak").rstrip("/")
 
