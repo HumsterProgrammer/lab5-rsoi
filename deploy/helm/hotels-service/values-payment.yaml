@@ -13,7 +13,7 @@ env:
   DB_PASSWORD: "postgres"
   KEYCLOAK_URL: "http://keycloak.local"
   KEYCLOAK_REALM: "rsoi"
-  KEYCLOAK_ISSUER_URI: "http://keycloak.local/realms/rsoi "
+  KEYCLOAK_ISSUER_URI: "http://keycloak.local/realms/rsoi"
   KEYCLOAK_JWKS_URI: "http://keycloak.local/realms/rsoi/protocol/openid-connect/certs"
 ingress:
   enabled: false
