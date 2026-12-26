@@ -25,6 +25,7 @@ def token_required(f):
     def decorated(*args, **kwargs):
         auth_header = request.headers.get("Authorization")
         if not auth_header or not auth_header.startswith("Bearer "):
+            print("Missing or invalid Authorization header")
             return jsonify({"message": "Missing or invalid Authorization header"}), 401
 
         token = auth_header.split(" ")[1]
@@ -33,6 +34,7 @@ def token_required(f):
             try:
                 signing_key = jwks_client.get_signing_key_from_jwt(token)
             except Exception:
+                print("Unable to fetch signing keys")
                 return jsonify({"message": "Unable to fetch signing keys"}), 401
 
             # Декодируем и валидируем токен
@@ -44,10 +46,13 @@ def token_required(f):
                 options={"verify_aud": False}, # Keycloak access_token может не иметь aud
             )
         except jwt.ExpiredSignatureError:
+            print("Token expired")
             return jsonify({"message": "Token expired"}), 401
         except jwt.InvalidTokenError as e:
+            print(f"Invalid token: {e}")
             return jsonify({"message": f"Invalid token: {e}"}), 401
         except Exception:
+            print("Unable to validate token")
             return jsonify({"message": "Unable to validate token"}), 401
 
         # Сохраняем payload в request для дальнейшего использования
