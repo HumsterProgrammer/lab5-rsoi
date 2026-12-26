@@ -12,10 +12,10 @@ env:
   RESERVATION_URL: "http://reservation:8070"
   PAYMENT_URL: "http://payment:8060"
   LOYALTY_URL: "http://loyalty:8050"
-  KEYCLOAK_URL: "http://keycloak:8080"
+  KEYCLOAK_URL: "http://keycloak.local"
   KEYCLOAK_REALM: "rsoi"
   KEYCLOAK_ISSUER_URI: "http://keycloak.local/realms/rsoi "
-  KEYCLOAK_JWKS_URI: "http://keycloak:8080/realms/rsoi/protocol/openid-connect/certs"
+  KEYCLOAK_JWKS_URI: "http://keycloak.local/realms/rsoi/protocol/openid-connect/certs"
 
 ingress:
   enabled: true
