@@ -25,25 +25,29 @@ spec:
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /manage/health
+              port: {{ .Values.service.port }}        # для каждого сервиса свой порт
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+
           readinessProbe:
             httpGet:
-              path: /api/v1/hotels    # или отдельный /health
+              path: /manage/health
               port: {{ .Values.service.port }}
             initialDelaySeconds: 10
             periodSeconds: 5
             failureThreshold: 12
-          livenessProbe:
-            httpGet:
-              path: /api/v1/hotels
-              port: {{ .Values.service.port }}
-            initialDelaySeconds: 30
-            periodSeconds: 20
+
           startupProbe:
             httpGet:
-              path: /api/v1/hotels
+              path: /manage/health
               port: {{ .Values.service.port }}
-            failureThreshold: 30
             periodSeconds: 5
+            failureThreshold: 30
+          
           resources:
             requests: { cpu: "100m", memory: "256Mi" }
             limits:   { cpu: "500m", memory: "512Mi" }
